@@ -34,6 +34,7 @@ interface LocalStore {
 }
 
 const LOCAL_KEY = 'nrpay.local.v1';
+const SNAPSHOT_KEY = 'nrpay.snapshot.v1';
 
 /**
  * Single entry point for reading and writing data.
@@ -81,6 +82,10 @@ export class DataService {
   /** Error from loading the month list, if any. */
   readonly indexError = signal<string | null>(null);
 
+  constructor() {
+    this.restoreSnapshot();
+  }
+
   loadIndex(force = false): Promise<MonthIndexEntry[]> {
     if (!this.indexPromise || force) {
       if (!this.allIndex().length) this.indexLoading.set(true);
@@ -92,7 +97,8 @@ export class DataService {
           return sorted;
         })
         .catch((e: Error) => {
-          this.indexError.set(e.message || 'Could not load data.');
+          // With a saved copy on screen, keep showing it rather than an error.
+          if (!this.allIndex().length) this.indexError.set(e.message || 'Could not load data.');
           this.indexPromise = undefined; // allow a retry
           throw e;
         })
@@ -102,6 +108,8 @@ export class DataService {
   }
 
   async getMonth(month: MonthKey, force = false): Promise<MonthRecord | null> {
+    // Saved copy from the last visit: show it now, without waiting for the network.
+    if (!force && this.allIndex().length && this.cache.has(month) && this.canSee(month)) return this.cache.get(month)!;
     await this.loadIndex();
     if (!this.canSee(month)) return null;
     if (!force && this.cache.has(month)) return this.cache.get(month)!;
@@ -341,6 +349,42 @@ export class DataService {
     void this.loadIndex(true);
   }
 
+  // ------------------------------------------------- fast first paint (residents)
+
+  /** Fresh copy of a month that replaced a cached one: pages showing that month swap to it. */
+  readonly monthUpdated = signal<MonthRecord | null>(null);
+
+  private putFresh(record: MonthRecord): void {
+    record.payments ??= [];
+    record.audit ??= [];
+    const old = this.cache.get(record.bill.month);
+    this.cache.set(record.bill.month, record);
+    if (old && JSON.stringify(old) !== JSON.stringify(record)) this.monthUpdated.set(record);
+  }
+
+  /** Residents only: the last month list + latest month, so the next visit renders instantly. */
+  private saveSnapshot(index: MonthIndexEntry[], record: MonthRecord | null): void {
+    if (this.auth.isAdmin()) return;
+    try {
+      localStorage.setItem(SNAPSHOT_KEY, JSON.stringify({ index, record }));
+    } catch {
+      /* storage full or blocked: just no instant load next time */
+    }
+  }
+
+  private restoreSnapshot(): void {
+    if (this.mode !== 'api' || this.auth.isAdmin()) return;
+    try {
+      const snap = JSON.parse(localStorage.getItem(SNAPSHOT_KEY) ?? 'null') as { index: MonthIndexEntry[]; record: MonthRecord | null } | null;
+      if (!snap?.index?.length || !snap.record?.bill) return;
+      this.allIndex.set([...snap.index].sort((a, b) => compareMonthsDesc(a.month, b.month)));
+      this.cache.set(snap.record.bill.month, snap.record);
+      this.indexLoading.set(false);
+    } catch {
+      /* corrupt snapshot: load normally */
+    }
+  }
+
   // ---------------------------------------------------------------- helpers
 
   private audit(action: string, month: MonthKey, details: string): AuditEntry {
@@ -348,7 +392,20 @@ export class DataService {
   }
 
   private async fetchIndex(): Promise<MonthIndexEntry[]> {
-    if (this.mode === 'api') return this.apiRead<MonthIndexEntry[]>({ action: 'index' });
+    if (this.mode === 'api') {
+      // One round trip for the first screen: month list + latest month together.
+      let latest: { index: MonthIndexEntry[]; record: MonthRecord | null };
+      try {
+        latest = await this.apiRead<{ index: MonthIndexEntry[]; record: MonthRecord | null }>({ action: 'latest' });
+      } catch (e) {
+        // Backend not redeployed yet: fall back to the older two-call flow.
+        if (/unknown action/i.test((e as Error).message)) return this.apiRead<MonthIndexEntry[]>({ action: 'index' });
+        throw e;
+      }
+      if (latest.record) this.putFresh(latest.record);
+      this.saveSnapshot(latest.index, latest.record);
+      return latest.index;
+    }
     const local = this.readLocal()?.index;
     if (local) return local;
     const res = await this.fetchJson<{ months: MonthIndexEntry[] }>(`${APP_CONFIG.dataPath}/index.json`);

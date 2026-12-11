@@ -47,6 +47,7 @@ var INDEX_CACHE_KEY = 'month_index_v1';
 function doGet(e) {
   return handle_(function () {
     var p = e.parameter || {};
+    if (p.action === 'latest') return readLatest_(false);
     if (p.action === 'index') return readIndex_(false);
     if (p.action === 'month') return readMonth_(p.month, false);
     if (p.action === 'contacts') return readContacts_();
@@ -63,6 +64,7 @@ function doPost(e) {
     if (body.action === 'submitPayment') return submitPayment_(body.payment);
     if (body.action === 'contacts') return readContacts_();
     var admin = verifyAdmin_(body.idToken); // null when not a valid admin token
+    if (body.action === 'latest') return readLatest_(!!admin);
     if (body.action === 'index') return readIndex_(!!admin);
     if (body.action === 'month') return readMonth_(body.month, !!admin);
 
@@ -185,7 +187,8 @@ function monthIndex_() {
     }
   });
   list.sort(function (a, b) { return a.month < b.month ? 1 : -1; });
-  cache.put(INDEX_CACHE_KEY, JSON.stringify(list), 300);
+  // Publish and delete clear this explicitly, so it can live for an hour (listing Drive folders is slow).
+  cache.put(INDEX_CACHE_KEY, JSON.stringify(list), 3600);
   return list;
 }
 
@@ -202,8 +205,16 @@ function latestMonth_() {
 function getBill_(month) {
   var entry = monthIndex_().filter(function (m) { return m.month === month; })[0];
   if (!entry) return null;
+  // Cached by Drive file id: every publish or correction writes a new file (new id), so a stale copy is never served.
+  var cache = CacheService.getScriptCache();
+  var key = 'bill_' + entry.fileId;
+  var hit = cache.get(key);
+  if (hit) return JSON.parse(hit);
   try {
-    return JSON.parse(DriveApp.getFileById(entry.fileId).getBlob().getDataAsString('UTF-8'));
+    var text = DriveApp.getFileById(entry.fileId).getBlob().getDataAsString('UTF-8');
+    var bill = JSON.parse(text);
+    if (text.length < 90000) cache.put(key, text, 21600);
+    return bill;
   } catch (e) {
     clearIndexCache_(); // file moved or deleted outside the app - rebuild next time
     throw new Error('Could not read ' + month + '.json from Drive. Please retry.');
@@ -222,8 +233,19 @@ function readMonth_(month, isAdmin) {
   var bill = getBill_(month);
   if (!bill) return null;
   var payments = rows_('Payments').filter(function (r) { return r.month === month; }).map(toPayment_);
+  if (!isAdmin) {
+    // Residents never get the audit trail (it is large and holds the admin's email), nor who recorded each payment.
+    payments.forEach(function (p) { if (p.recordedBy !== 'resident') p.recordedBy = 'admin'; });
+    return { bill: bill, payments: payments, audit: [] };
+  }
   var audit = rows_('Audit').filter(function (r) { return r.month === month; });
   return { bill: bill, payments: payments, audit: audit };
+}
+
+/** First page load in one round trip: the visible month list plus the latest month's data. */
+function readLatest_(isAdmin) {
+  var index = readIndex_(isAdmin);
+  return { index: index, record: index.length ? readMonth_(index[0].month, isAdmin) : null };
 }
 
 /** The original Excel file of a month. Admin only (callers check the token first). */

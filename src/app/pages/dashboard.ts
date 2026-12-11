@@ -1,9 +1,10 @@
-import { Component, computed, inject, input, resource, signal } from '@angular/core';
+import { Component, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { APP_CONFIG } from '../config/app-config';
 import { summarizeFlat, summarizeMonth } from '../core/billing';
 import { AdminAuthService } from '../core/admin-auth.service';
 import { DataService } from '../core/data.service';
+import { liveMonthResource } from '../shared/month-resource';
 import type { FlatSummary } from '../core/models';
 import { InrPipe, MonthLabelPipe, StatusClassPipe } from '../shared/format';
 import { MonthSelect, compareFlats, floorOf } from '../shared/month-select';
@@ -101,10 +102,7 @@ export class Dashboard {
 
   protected readonly selected = computed(() => this.data.resolveMonth(this.month()));
 
-  protected readonly record = resource({
-    params: () => this.selected() ?? undefined,
-    loader: ({ params }) => this.data.getMonth(params),
-  });
+  protected readonly record = liveMonthResource(this.data, this.selected);
 
   constructor() {
     void this.data.loadIndex().catch(() => undefined);
