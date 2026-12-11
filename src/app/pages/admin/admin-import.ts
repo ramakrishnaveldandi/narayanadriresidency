@@ -1,6 +1,6 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { APP_CONFIG } from '../../config/app-config';
 import { DataService, DriveFile, UploadedFile } from '../../core/data.service';
 import {
@@ -40,6 +40,13 @@ const EXCEL_TYPES: Record<string, string> = {
   template: `
     <section class="card stack">
       <h2>1. Upload the monthly Excel sheet</h2>
+      @if (editing()) {
+        <div class="alert info">
+          Editing the published <strong>{{ month() | monthLabel }}</strong> bill (version {{ editingVersion() }}). Change the
+          figures below and save. Payments are kept, and the change is logged as a correction.
+          <button class="btn sm" type="button" (click)="reset()" [disabled]="busy()">Cancel editing</button>
+        </div>
+      }
       <div class="row">
         <label class="btn primary">
           Choose Excel file (.xlsx)
@@ -57,6 +64,19 @@ const EXCEL_TYPES: Record<string, string> = {
           Google Drive is not connected yet (static mode) - the published month is kept in this browser until exported.
         }
       </p>
+      @if (data.index().length) {
+        <div class="row" style="align-items:flex-end">
+          <label class="field">
+            Or edit a published month
+            <select #editPick aria-label="Published month to edit">
+              @for (m of data.index(); track m.month) {
+                <option [value]="m.month" [selected]="m.month === month()">{{ m.month | monthLabel }}</option>
+              }
+            </select>
+          </label>
+          <button class="btn" type="button" (click)="startEdit(editPick.value)" [disabled]="busy()">Edit</button>
+        </div>
+      }
       @if (driveFiles().length) {
         <div class="table-wrap">
           <table>
@@ -85,7 +105,7 @@ const EXCEL_TYPES: Record<string, string> = {
       <section class="card stack">
         <h2>2. Month and columns</h2>
         <div class="form-grid">
-          <label class="field">Month <input type="month" [ngModel]="month()" (ngModelChange)="month.set($event)" /></label>
+          <label class="field">Month <input type="month" [ngModel]="month()" (ngModelChange)="month.set($event)" [disabled]="editing()" /></label>
           <label class="field" style="grid-column: span 2">Title <input [ngModel]="title()" (ngModelChange)="title.set($event)" /></label>
           @if (sheets().length > 1) {
             <label class="field">
@@ -109,12 +129,13 @@ const EXCEL_TYPES: Record<string, string> = {
             <strong>{{ titleMonth() | monthLabel }}</strong>. Check which month this bill is for before publishing.
           </div>
         }
-        @if (month() && alreadyPublished()) {
+        @if (month() && alreadyPublished() && !editing()) {
           <div class="alert warn small">
             {{ month() | monthLabel }} is already published. Publishing again replaces it as a logged correction - payments are kept.
           </div>
         }
-        <details>
+        <!-- Column roles are re-read from the uploaded sheet, so they can't be changed while editing a published month. -->
+        <details [hidden]="editing()">
           <summary class="small">Column mapping (detected automatically - change only if the sheet layout changed)</summary>
           <div class="table-wrap" style="margin-top:8px">
             <table>
@@ -211,19 +232,31 @@ const EXCEL_TYPES: Record<string, string> = {
           <div class="alert ok">All checks passed.</div>
         }
         @if (alreadyPublished()) {
-          <label class="field">Correction reason (required to replace a published month) <input [(ngModel)]="correctionReason" /></label>
+          <label class="field">
+            {{ editing() ? 'Reason for the change (required, shown in the audit trail)' : 'Correction reason (required to replace a published month)' }}
+            <input [(ngModel)]="correctionReason" placeholder="e.g. corrected water reading for flat 304" />
+          </label>
         }
-        @if (paidInSheet().length) {
+        @if (paidInSheet().length && !editing()) {
           <label class="small" style="display:block">
             <input type="checkbox" [(ngModel)]="markPaidFromSheet" />
             Mark the <strong>{{ paidInSheet().length }}</strong> flats with Status "P" in the sheet as <strong>Paid</strong>
             (records a verified payment of the balance due for each).
           </label>
         }
-        <label class="small" style="display:block"><input type="checkbox" [(ngModel)]="reviewed" /> I have checked the figures against the Excel sheet.</label>
+        <label class="small" style="display:block"><input type="checkbox" [(ngModel)]="reviewed" /> I have checked the figures{{ editing() ? '' : ' against the Excel sheet' }}.</label>
         <div class="row">
-          <button class="btn primary" type="button" (click)="publish()" [disabled]="busy() || validation().errors.length > 0 || !reviewed">
-            {{ busy() ? 'Publishing…' : 'Publish ' + (month() | monthLabel) }}
+          <button
+            class="btn primary"
+            type="button"
+            (click)="publish()"
+            [disabled]="busy() || validation().errors.length > 0 || !reviewed || (alreadyPublished() && !correctionReason.trim())"
+          >
+            @if (editing()) {
+              {{ busy() ? 'Saving…' : 'Save changes to ' + (month() | monthLabel) }}
+            } @else {
+              {{ busy() ? 'Publishing…' : 'Publish ' + (month() | monthLabel) }}
+            }
           </button>
           <button class="btn" type="button" (click)="reset()">Discard</button>
           @if (published()) {
@@ -239,7 +272,14 @@ const EXCEL_TYPES: Record<string, string> = {
   `,
 })
 export class AdminImport {
+  /** `?edit=YYYY-MM` opens a published month for editing (links from History and the dashboard). */
+  readonly edit = input<string>();
   protected readonly data = inject(DataService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  /** True while a published month is loaded for editing (no new Excel file is needed). */
+  protected readonly editing = signal(false);
+  protected readonly editingVersion = signal(0);
   protected readonly roles = ROLES;
 
   protected readonly busy = signal(false);
@@ -286,6 +326,34 @@ export class AdminImport {
 
   constructor() {
     void this.data.loadIndex();
+    effect(() => {
+      const month = this.edit();
+      if (month) untracked(() => void this.startEdit(month));
+    });
+  }
+
+  /**
+   * Loads a published month into the review grid so the admin can correct it in place.
+   * Saving republishes it as a logged correction that keeps the original Excel file and all payments.
+   */
+  async startEdit(month: string): Promise<void> {
+    if (!month) return;
+    await this.run(async () => {
+      const record = await this.data.getMonth(month, true);
+      if (!record) throw new Error(`${month} is not published.`);
+      this.reset();
+      await this.loadKnownFlats();
+      const bill = structuredClone(record.bill);
+      this.editing.set(true);
+      this.editingVersion.set(bill.version || 1);
+      this.source.set(bill.source);
+      this.month.set(bill.month);
+      this.title.set(bill.title);
+      this.columns.set(bill.columns);
+      this.flats.set(bill.flats);
+    });
+    // Drop ?edit= so reloading the page or cancelling doesn't reopen the editor.
+    if (this.edit()) void this.router.navigate([], { relativeTo: this.route, queryParams: { edit: null }, replaceUrl: true });
   }
 
   // ------------------------------------------------------------- loading
@@ -413,7 +481,8 @@ export class AdminImport {
       version: 1,
     };
     await this.run(async () => {
-      const markPaid = this.markPaidFromSheet ? this.paidInSheet() : [];
+      // While editing, payments already exist: never add "paid from sheet" payments again.
+      const markPaid = this.markPaidFromSheet && !this.editing() ? this.paidInSheet() : [];
       await this.data.publishMonth(bill, this.alreadyPublished() ? this.correctionReason : undefined, this.upload ?? undefined, markPaid);
       this.published.set(bill.month);
       const extra =
@@ -421,7 +490,18 @@ export class AdminImport {
           ? ' Export the data files from Reports & backup to make it visible to residents.'
           : ' The Excel file is saved in Google Drive (NR Maintenance / Latest), last month moved to History, and residents now see this month.';
       const paidNote = markPaid.length ? ` ${markPaid.length} flats marked Paid from the Status column.` : '';
-      this.message.set(`Published ${bill.month} with ${bill.flats.length} flats.${paidNote}${extra}`);
+      if (this.editing()) {
+        this.editingVersion.update((v) => v + 1);
+        this.correctionReason = '';
+        this.reviewed = false;
+        const where =
+          this.data.mode === 'static'
+            ? ' Export the data files from Reports & backup to make it visible to residents.'
+            : ' Residents see the updated figures now.';
+        this.message.set(`Saved changes to ${bill.month} (version ${this.editingVersion()}). Payments are unchanged.${where}`);
+      } else {
+        this.message.set(`Published ${bill.month} with ${bill.flats.length} flats.${paidNote}${extra}`);
+      }
     });
   }
 
@@ -442,6 +522,8 @@ export class AdminImport {
     this.sheetNameMonth.set(null);
     this.titleMonth.set(null);
     this.markPaidFromSheet = true;
+    this.editing.set(false);
+    this.editingVersion.set(0);
   }
 
   // ------------------------------------------------------------- helpers
