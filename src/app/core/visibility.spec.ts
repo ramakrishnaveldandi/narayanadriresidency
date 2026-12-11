@@ -32,7 +32,12 @@ describe('month visibility', () => {
         if (file) return new Response(JSON.stringify(record(file)));
         // Apps Script backend: GET ?action=… or POST {action: …}
         const params = init?.body ? JSON.parse(String(init.body)) : Object.fromEntries(new URL(url).searchParams);
-        const data = params.action === 'index' ? months.months : record(params.month);
+        const data =
+          params.action === 'index'
+            ? months.months
+            : params.action === 'latest'
+              ? { index: months.months, record: record('2026-11') }
+              : record(params.month);
         return new Response(JSON.stringify({ ok: true, data }));
       }),
     );
@@ -55,6 +60,26 @@ describe('month visibility', () => {
     expect(data.resolveMonth('2026-10')).toBe('2026-11');
     expect(await data.getMonth('2026-10')).toBeNull();
     expect((await data.getMonth('2026-11'))?.bill.month).toBe('2026-11');
+  });
+
+  it('a returning resident sees the saved copy before the network answers', async () => {
+    const first = TestBed.inject(DataService);
+    if (first.mode !== 'api') return; // the saved copy is only used with the Apps Script backend
+    await first.loadIndex();
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        {
+          provide: AdminAuthService,
+          useValue: { isAdmin: computed(() => admin()), actor: computed(() => 'x'), idToken: computed(() => ''), requireAdmin: () => undefined },
+        },
+      ],
+    });
+    vi.mocked(fetch).mockImplementation(() => new Promise<Response>(() => undefined)); // network never answers
+    const second = TestBed.inject(DataService);
+    expect(second.indexLoading()).toBe(false);
+    expect(second.latestMonth()).toBe('2026-11');
+    expect((await second.getMonth('2026-11'))?.bill.month).toBe('2026-11');
   });
 
   it('the admin sees every month', async () => {

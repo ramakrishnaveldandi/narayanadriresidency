@@ -1,9 +1,10 @@
-import { Component, computed, effect, inject, input, resource, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { APP_CONFIG } from '../config/app-config';
 import { round2, summarizeFlat } from '../core/billing';
 import { DataService } from '../core/data.service';
+import { liveMonthResource } from '../shared/month-resource';
 import { buildUpiUri, looksLikeUtr } from '../core/upi';
 import { InrPipe, MonthLabelPipe } from '../shared/format';
 import { QrCode } from '../shared/qr-code';
@@ -107,10 +108,7 @@ export class Pay {
   protected readonly whatsApp = APP_CONFIG.contactWhatsApp;
 
   protected readonly selected = computed(() => this.data.resolveMonth(this.month()));
-  protected readonly record = resource({
-    params: () => this.selected() ?? undefined,
-    loader: ({ params }) => this.data.getMonth(params),
-  });
+  protected readonly record = liveMonthResource(this.data, this.selected);
   protected readonly summary = computed(() => {
     const r = this.record.value();
     return r && r.bill.flats.some((f) => f.flat === this.flat()) ? summarizeFlat(r, this.flat(), this.tolerance) : null;
