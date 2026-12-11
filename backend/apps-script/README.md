@@ -9,8 +9,8 @@ Everything runs in the association's Google account, **the association's admin G
 - **Monthly files in Drive.** When the admin publishes a month from the app, the uploaded Excel file and the reviewed data
   (`<month>.json`) are saved in `NR Maintenance/Latest`, and the previous month's files move to `NR Maintenance/History`.
   **The residents' screens are served from these Drive files.**
-- **Residents see only the latest month.** This is enforced on the server. Residents can also download the original Excel
-  sheet from the dashboard.
+- **Residents see only the latest month.** This is enforced on the server. Only the admin can download the original Excel
+  sheet (from the dashboard); the server refuses it for everyone else.
 - **Admin access checked through Google sign-in.** Only the admin Google account is accepted.
 - **Instant updates.** Residents can submit payment references, and admin payments and verifications are saved immediately
   from any device.

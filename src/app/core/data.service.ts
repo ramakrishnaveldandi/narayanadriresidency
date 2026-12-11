@@ -260,10 +260,11 @@ export class DataService {
 
   // ------------------------------------------------------------ Google Drive
 
-  /** Original sheet (image / Excel) stored in Drive for a month. API mode only. */
+  /** Original Excel sheet stored in Drive for a month. Admin only, API mode only. */
   async getSourceFile(month: MonthKey): Promise<SourceFile | null> {
-    if (this.mode !== 'api' || !this.canSee(month)) return null;
-    return this.apiRead<SourceFile | null>({ action: 'sourceFile', month });
+    this.auth.requireAdmin();
+    if (this.mode !== 'api') return null;
+    return this.apiPost<SourceFile | null>({ action: 'sourceFile', month });
   }
 
   listDriveFiles(): Promise<DriveFile[]> {

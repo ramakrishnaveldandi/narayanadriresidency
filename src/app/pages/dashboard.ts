@@ -36,12 +36,15 @@ import { PageLoader } from '../shared/page-loader';
       <div class="empty card">No maintenance data has been published yet.</div>
     } @else {
       @let s = summary()!;
-      <section class="stats" aria-label="Month summary">
-        <div class="stat"><div class="label">Flats</div><div class="value">{{ s.flatCount }}</div></div>
-        <div class="stat"><div class="label">Total billed</div><div class="value">{{ s.billed | inr }}</div></div>
-        <div class="stat"><div class="label">Collected (verified)</div><div class="value">{{ s.collected | inr }}</div></div>
-        <div class="stat"><div class="label">Outstanding</div><div class="value">{{ s.outstanding | inr }}</div></div>
-      </section>
+      <!-- Apartment-wide totals and the original sheet are for the admin only. -->
+      @if (auth.isAdmin()) {
+        <section class="stats" aria-label="Month summary">
+          <div class="stat"><div class="label">Flats</div><div class="value">{{ s.flatCount }}</div></div>
+          <div class="stat"><div class="label">Total billed</div><div class="value">{{ s.billed | inr }}</div></div>
+          <div class="stat"><div class="label">Collected (verified)</div><div class="value">{{ s.collected | inr }}</div></div>
+          <div class="stat"><div class="label">Outstanding</div><div class="value">{{ s.outstanding | inr }}</div></div>
+        </section>
+      }
       @if (showStatus) {
         <div class="row small" style="margin-bottom:12px">
           <span class="badge paid">{{ s.paidCount }} Paid</span>
@@ -50,7 +53,7 @@ import { PageLoader } from '../shared/page-loader';
         </div>
       }
 
-      @if (selected(); as m) {
+      @if (auth.isAdmin() && selected(); as m) {
         <app-source-file-viewer [month]="m" />
       }
 

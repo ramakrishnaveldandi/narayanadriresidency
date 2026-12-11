@@ -23,7 +23,7 @@
  *
  * Access rules:
  *   - Public (residents): read the LATEST month only; submit unverified payment references.
- *   - Admin (verified Google ID token for ADMIN_EMAIL): all months, publish, payments, Drive picker.
+ *   - Admin (verified Google ID token for ADMIN_EMAIL): all months, original Excel download, publish, payments, Drive picker.
  *
  * Deploy as a web app: Execute as "Me", access "Anyone". See README.md.
  */
@@ -44,7 +44,7 @@ function doGet(e) {
     var p = e.parameter || {};
     if (p.action === 'index') return readIndex_(false);
     if (p.action === 'month') return readMonth_(p.month, false);
-    if (p.action === 'sourceFile') return readSourceFile_(p.month, false);
+    if (p.action === 'sourceFile') throw new Error('Administrator sign-in required.');
     throw new Error('Unknown action');
   });
 }
@@ -58,7 +58,6 @@ function doPost(e) {
     var admin = verifyAdmin_(body.idToken); // null when not a valid admin token
     if (body.action === 'index') return readIndex_(!!admin);
     if (body.action === 'month') return readMonth_(body.month, !!admin);
-    if (body.action === 'sourceFile') return readSourceFile_(body.month, !!admin);
 
     // Everything below is admin-only.
     if (!admin) throw new Error('Administrator sign-in required.');
@@ -72,6 +71,8 @@ function doPost(e) {
         return withLock_(function () { return addPayment_(body.payment, actor, true); });
       case 'updatePayment':
         return withLock_(function () { return updatePayment_(body.month, body.id, body.patch, body.reason, actor); });
+      case 'sourceFile':
+        return readSourceFile_(body.month);
       case 'listDriveFiles':
         return listDriveFiles_();
       case 'getDriveFile':
@@ -216,9 +217,8 @@ function readMonth_(month, isAdmin) {
   return { bill: bill, payments: payments, audit: audit };
 }
 
-/** The original Excel file of a month (residents: latest month only). */
-function readSourceFile_(month, isAdmin) {
-  if (!isAdmin && month !== latestMonth_()) return null;
+/** The original Excel file of a month. Admin only (callers check the token first). */
+function readSourceFile_(month) {
   var bill = getBill_(month);
   var id = bill && bill.source && bill.source.driveFileId;
   if (!id) return null;
