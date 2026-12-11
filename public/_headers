@@ -1,0 +1,10 @@
+# Cloudflare Pages response headers (copied to the site root by the build).
+
+# Always revalidate the app shell and the published month files, so a new
+# deploy or new data shows up on a normal reload.
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
+/data/*
+  Cache-Control: no-cache
