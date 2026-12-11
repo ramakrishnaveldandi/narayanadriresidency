@@ -9,7 +9,7 @@ GitHub Pages.
 
 | Area | What it does | SRS |
 | --- | --- | --- |
-| Dashboard | Month selector, flats grouped by floor, totals for billed, collected and outstanding, paid/partial/pending counts, flat search | FR-03 |
+| Dashboard | Month selector, flats grouped by floor, paid/partial/pending counts, flat search. Admin only: totals for flats, billed, collected and outstanding, the original Excel download, and *Edit this month* | FR-03 |
 | Flat details | Bill breakdown (water, Manjeera, maintenance), meter-reading details, total due, verified payments, balance, link back to the source row | FR-04 |
 | Pay | UPI deep link (`upi://pay`) with payee, amount and note pre-filled. QR code generated for that amount. Copy the UPI ID. Association's printed QR as a fallback. Partial amounts allowed | FR-05 |
 | Payment proof | Resident enters the UTR. It goes to the backend (API mode) or into a pre-filled WhatsApp message (static mode). Stays "awaiting verification" until an admin checks it | FR-05/06, §9 |
