@@ -70,7 +70,8 @@ Do these steps signed in as **the association's admin Google account**:
    - Under **Audience → Test users**, add the admin Gmail address. Testing mode is fine because only this one account
      signs in.
 3. Go to **Credentials** (or **Clients**) → **Create credentials → OAuth client ID** → application type **Web application**.
-   - **Authorized JavaScript origins**: `https://ramakrishnaveldandi.github.io` and `http://localhost:4200`
+   - **Authorized JavaScript origins**: `https://ramakrishnaveldandi.github.io`, `http://localhost:4200`, and the Cloudflare Pages URL
+     (`https://<project-name>.pages.dev`, plus any custom domain)
    - Leave the redirect URIs empty.
 4. Copy the **Client ID** (it ends in `.apps.googleusercontent.com`). Paste it into `admin.googleClientId` in
    `src/app/config/app-config.ts`, then commit and push. A client ID is not a secret, so it's safe in a public repo.
@@ -102,6 +103,39 @@ If you use the Apps Script backend, also set `GOOGLE_CLIENT_ID` (the same value)
 2. Merge to `main`. The site is published at `https://<user>.github.io/narayanadriresidency/`.
 
 The app uses hash URLs (`#/flat/101`), so deep links work on Pages without any 404 workaround.
+
+## Deploying to Cloudflare Pages (free)
+
+Cloudflare builds and deploys every push to `main`. No server or Docker is needed.
+
+1. https://dash.cloudflare.com → **Workers & Pages → Create → Pages → Connect to Git** → select this repository.
+2. Build settings:
+
+   | Setting | Value |
+   | --- | --- |
+   | Production branch | `main` |
+   | Framework preset | None |
+   | Build command | `npm install --no-audit --no-fund && npx ng build` |
+   | Build output directory | `dist/nr-pay/browser` |
+
+   Use `npx ng build`, not `npm run build:pages`: Cloudflare serves the site at the domain root, so the base href
+   stays `/`.
+3. Environment variables (Production and Preview):
+
+   | Name | Value | Why |
+   | --- | --- | --- |
+   | `NODE_VERSION` | `24` | Same Node as the GitHub workflow |
+   | `SKIP_DEPENDENCY_INSTALL` | `1` | Skips Cloudflare's automatic `npm ci`, which can fail on a lock file generated on Windows |
+
+4. **Save and Deploy**. The site is published at `https://<project-name>.pages.dev/` (admin login:
+   `https://<project-name>.pages.dev/#/admin/login`).
+5. Add `https://<project-name>.pages.dev` to the OAuth client's **Authorized JavaScript origins** (see *Admin sign-in*
+   above), or Google sign-in fails with `origin_mismatch`. Do the same for a custom domain.
+6. Optional: **Custom domains → Set up a domain** in the Pages project, for example `pay.<your-domain>`. HTTPS is
+   automatic.
+
+`public/_headers` tells Cloudflare not to cache `index.html` and `data/*.json`, so a new deploy or new data shows up on
+a normal reload.
 
 ## Configuration (`src/app/config/app-config.ts`)
 
