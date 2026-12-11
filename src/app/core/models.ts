@@ -112,3 +112,16 @@ export interface MonthSummary {
   partialCount: number;
   pendingCount: number;
 }
+
+/** One entry on the "Important contacts & information" page (not tied to a month). */
+export interface ContactInfo {
+  id: string;
+  /** Group heading, e.g. "Electrician", "Plumber", "Emergency". */
+  category: string;
+  /** Person, business or title of the information. */
+  name: string;
+  phone?: string;
+  altPhone?: string;
+  /** Free text: area, timings, notes, or the information itself. */
+  details?: string;
+}
