@@ -76,6 +76,7 @@ import { PageLoader } from '../shared/page-loader';
                     <a [routerLink]="['/flat', flat()]" [queryParams]="{ month: r.month }">Details</a>
                   } @else {
                     <a routerLink="/" [queryParams]="{ month: r.month }">Open</a>
+                    <a class="btn sm" routerLink="/admin/import" [queryParams]="{ edit: r.month }">Edit</a>
                     <button class="btn sm danger" type="button" (click)="askDelete(r.month)" [disabled]="busy()">Delete</button>
                   }
                 </td>

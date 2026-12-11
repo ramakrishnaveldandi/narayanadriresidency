@@ -2,6 +2,7 @@ import { Component, computed, inject, input, resource, signal } from '@angular/c
 import { RouterLink } from '@angular/router';
 import { APP_CONFIG } from '../config/app-config';
 import { summarizeFlat, summarizeMonth } from '../core/billing';
+import { AdminAuthService } from '../core/admin-auth.service';
 import { DataService } from '../core/data.service';
 import type { FlatSummary } from '../core/models';
 import { InrPipe, MonthLabelPipe, StatusClassPipe } from '../shared/format';
@@ -18,6 +19,9 @@ import { PageLoader } from '../shared/page-loader';
         <h1>{{ name }}</h1>
         <div class="muted">Monthly maintenance{{ selected() ? " · " + (selected() | monthLabel) : "" }}</div>
       </div>
+      @if (auth.isAdmin() && record.value()) {
+        <a class="btn sm" routerLink="/admin/import" [queryParams]="{ edit: selected() }">Edit this month</a>
+      }
       <app-month-select [value]="selected()" />
     </div>
 
@@ -86,6 +90,7 @@ export class Dashboard {
   /** ?month= query parameter. */
   readonly month = input<string>();
   protected readonly data = inject(DataService);
+  protected readonly auth = inject(AdminAuthService);
   protected readonly name = APP_CONFIG.apartmentName;
   protected readonly showAmounts = APP_CONFIG.visibility !== 'flats-only';
   protected readonly showStatus = APP_CONFIG.visibility === 'full';
