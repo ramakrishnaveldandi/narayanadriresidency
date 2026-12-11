@@ -102,7 +102,8 @@ const PHONE = /^[0-9+\-() ]{3,20}$/;
       <app-page-loader message="Loading contacts…" />
     } @else if (contacts.error()) {
       <div class="alert error">
-        Could not load contacts. <button class="btn sm" type="button" (click)="contacts.reload()">Try again</button>
+        Could not load contacts: {{ loadError() }}
+        <button class="btn sm" type="button" (click)="error.set(''); contacts.reload()">Try again</button>
       </div>
     } @else if (!list().length) {
       <div class="empty card">
@@ -171,7 +172,16 @@ export class Contacts {
   protected readonly message = signal('');
   protected readonly error = signal('');
 
-  protected readonly list = computed(() => this.contacts.value() ?? []);
+  // value() throws while the resource is in an error state, so check hasValue() first.
+  protected readonly list = computed(() => (this.contacts.hasValue() ? this.contacts.value() : []));
+  protected readonly loadError = computed(() => {
+    const e = this.contacts.error();
+    if (!e) return '';
+    const msg = (e as Error).message || String(e);
+    return /unknown action/i.test(msg)
+      ? 'The server does not support contacts yet. Redeploy the Apps Script with the latest Code.gs (Deploy → Manage deployments → Edit → New version → Deploy).'
+      : msg;
+  });
 
   /** Groups in the order their first entry appears (the admin controls the order). */
   protected readonly groups = computed(() => {
@@ -194,6 +204,11 @@ export class Contacts {
   // ------------------------------------------------------------- admin editing
 
   protected startEdit(): void {
+    // Never start from an empty list after a failed load: saving would wipe the real entries.
+    if (this.contacts.error()) {
+      this.error.set(`Can't edit until the current list loads. ${this.loadError()}`);
+      return;
+    }
     this.draft.set(this.list().map((c) => ({ ...c })));
     if (!this.draft().length) this.add();
     this.message.set('');
