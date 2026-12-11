@@ -15,6 +15,9 @@
  *   Payments  | id, month, flat, amount, paidAt, txnRef, mode, source, verified, note, recordedAt, recordedBy, voided, voidReason
  *   Audit     | at, actor, action, month, details
  *   BillLines | month, flat, columnKey, label, role, value, total   (one row per line item - for analytics)
+ *   Contacts  | id, category, name, phone, altPhone, details, updatedAt, updatedBy
+ *               Important contacts & information page (electrician, plumber, ...). Not tied to a month: it stays
+ *               here and is never archived. The admin edits it in the app (or directly in this tab); everyone can read it.
  *
  * Script properties (Project Settings -> Script properties):
  *   GOOGLE_CLIENT_ID - OAuth web client ID used by the app's "Sign in with Google" (required)
@@ -32,7 +35,9 @@ var SHEETS = {
   Payments: ['id', 'month', 'flat', 'amount', 'paidAt', 'txnRef', 'mode', 'source', 'verified', 'note', 'recordedAt', 'recordedBy', 'voided', 'voidReason'],
   Audit: ['at', 'actor', 'action', 'month', 'details'],
   BillLines: ['month', 'flat', 'columnKey', 'label', 'role', 'value', 'total'],
+  Contacts: ['id', 'category', 'name', 'phone', 'altPhone', 'details', 'updatedAt', 'updatedBy'],
 };
+var CONTACTS_CACHE_KEY = 'contacts_v1';
 
 var MONTH_JSON = /^(20\d{2}-(0[1-9]|1[0-2]))\.json$/;
 var INDEX_CACHE_KEY = 'month_index_v1';
@@ -44,6 +49,7 @@ function doGet(e) {
     var p = e.parameter || {};
     if (p.action === 'index') return readIndex_(false);
     if (p.action === 'month') return readMonth_(p.month, false);
+    if (p.action === 'contacts') return readContacts_();
     if (p.action === 'sourceFile') throw new Error('Administrator sign-in required.');
     throw new Error('Unknown action');
   });
@@ -55,6 +61,7 @@ function doPost(e) {
 
     // Public actions.
     if (body.action === 'submitPayment') return submitPayment_(body.payment);
+    if (body.action === 'contacts') return readContacts_();
     var admin = verifyAdmin_(body.idToken); // null when not a valid admin token
     if (body.action === 'index') return readIndex_(!!admin);
     if (body.action === 'month') return readMonth_(body.month, !!admin);
@@ -73,6 +80,8 @@ function doPost(e) {
         return withLock_(function () { return updatePayment_(body.month, body.id, body.patch, body.reason, actor); });
       case 'sourceFile':
         return readSourceFile_(body.month);
+      case 'saveContacts':
+        return withLock_(function () { return saveContacts_(body.contacts, actor); });
       case 'listDriveFiles':
         return listDriveFiles_();
       case 'getDriveFile':
@@ -460,6 +469,60 @@ function updatePayment_(month, id, patch, reason, actor) {
   var values = sh.getRange(row, 1, 1, cols.length).getValues()[0];
   audit_(actor, action, month, 'Flat ' + values[2] + ' Rs ' + values[3] + ' ref ' + (values[5] || '-') + ': ' + (reason || ''));
   return true;
+}
+
+// ------------------------------------------------------------------ important contacts
+
+/** Everyone: the important contacts & information list, in the order the admin arranged it. */
+function readContacts_() {
+  var cache = CacheService.getScriptCache();
+  var hit = cache.get(CONTACTS_CACHE_KEY);
+  if (hit) return JSON.parse(hit);
+  var list = rows_('Contacts')
+    .filter(function (r) { return String(r.name || '').trim(); })
+    .map(function (r, i) {
+      return {
+        id: String(r.id || 'row' + (i + 2)),
+        category: String(r.category || '').trim() || 'Other',
+        name: String(r.name).trim(),
+        phone: r.phone !== '' && r.phone !== null ? String(r.phone).trim() : undefined,
+        altPhone: r.altPhone !== '' && r.altPhone !== null ? String(r.altPhone).trim() : undefined,
+        details: r.details ? String(r.details) : undefined,
+      };
+    });
+  var json = JSON.stringify(list);
+  if (json.length < 90000) cache.put(CONTACTS_CACHE_KEY, json, 300);
+  return list;
+}
+
+/** Admin: replaces the whole list (the app sends it in display order). */
+function saveContacts_(list, actor) {
+  if (!Array.isArray(list)) throw new Error('Invalid contacts list.');
+  if (list.length > 500) throw new Error('Too many entries (500 at most).');
+  var now = new Date().toISOString();
+  // Leading apostrophe keeps text as text: phone numbers keep their + and leading 0, and "=..." is never a formula.
+  var text = function (v, max) {
+    var s = String(v === undefined || v === null ? '' : v).trim().slice(0, max);
+    return s ? "'" + s : '';
+  };
+  var rows = list.map(function (c, i) {
+    if (!c || !String(c.name || '').trim()) throw new Error('Entry ' + (i + 1) + ': a name or title is required.');
+    [c.phone, c.altPhone].forEach(function (p) {
+      if (p && !/^[0-9+\-() ]{3,20}$/.test(String(p).trim())) throw new Error(c.name + ': invalid phone number "' + p + '".');
+    });
+    return [
+      text(c.id && !/^row\d+$/.test(c.id) ? c.id : 'c_' + Utilities.getUuid(), 60),
+      text(c.category || 'Other', 60), text(c.name, 120), text(c.phone, 20), text(c.altPhone, 20),
+      text(c.details, 1000), now, actor,
+    ];
+  });
+  var sh = sheet_('Contacts');
+  var cols = SHEETS.Contacts.length;
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, cols).clearContent();
+  if (rows.length) sh.getRange(2, 1, rows.length, cols).setValues(rows);
+  CacheService.getScriptCache().remove(CONTACTS_CACHE_KEY);
+  audit_(actor, 'update-contacts', '', rows.length + ' important contacts / information entries saved');
+  return readContacts_();
 }
 
 // ------------------------------------------------------------------ Drive folders & picker

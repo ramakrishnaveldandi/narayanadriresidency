@@ -16,6 +16,7 @@ import { DataService } from './core/data.service';
         </a>
         <nav>
           <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Dashboard</a>
+          <a routerLink="/contacts" routerLinkActive="active">Contacts</a>
           @if (auth.isAdmin()) {
             <a routerLink="/history" routerLinkActive="active">History</a>
           }

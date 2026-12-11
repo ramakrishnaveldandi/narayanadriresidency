@@ -10,6 +10,7 @@ GitHub Pages.
 | Area | What it does | SRS |
 | --- | --- | --- |
 | Dashboard | Month selector, flats grouped by floor, paid/partial/pending counts, flat search. Admin only: totals for flats, billed, collected and outstanding, the original Excel download, and *Edit this month* | FR-03 |
+| Contacts | Important numbers and information (electrician, plumber, packers & movers, emergency…), grouped by category, searchable, tap to call. Everyone can see it; the admin adds, edits, reorders and deletes entries. Not tied to a month: stored in the `Contacts` tab of the backend's Google Sheet (static mode: `public/data/contacts.json`) | - |
 | Flat details | Bill breakdown (water, Manjeera, maintenance), meter-reading details, total due, verified payments, balance, link back to the source row | FR-04 |
 | Pay | UPI deep link (`upi://pay`) with payee, amount and note pre-filled. QR code generated for that amount. Copy the UPI ID. Association's printed QR as a fallback. Partial amounts allowed | FR-05 |
 | Payment proof | Resident enters the UTR. It goes to the backend (API mode) or into a pre-filled WhatsApp message (static mode). Stays "awaiting verification" until an admin checks it | FR-05/06, §9 |

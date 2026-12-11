@@ -32,7 +32,12 @@ Google Drive of the admin Google account
 - `<month>.json` is the reviewed data the admin confirmed in the app. This is what residents see. Don't edit or rename these
   files by hand; publish a correction from the app instead.
 
-Sheet tabs: `Payments`, `Audit`, `BillLines`.
+Sheet tabs: `Payments`, `Audit`, `BillLines`, `Contacts`.
+
+`Contacts` holds the **Important contacts** page (electrician, plumber, movers, emergency numbers…). It is not tied to a
+month, so it stays in this sheet and is never moved or archived. The admin edits it from the app's Contacts page; you can
+also edit the tab directly (one row per entry, `name` is required). Direct edits show on the site within 5 minutes. The
+tab is created automatically the first time the page is opened.
 
 ## Setup (about 15 minutes, signed in as the admin Google account)
 

@@ -1,7 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { APP_CONFIG } from '../config/app-config';
 import { compareMonthsDesc, findDuplicateRef, newId, summarizeFlat } from './billing';
-import type { AuditEntry, MonthBill, MonthIndexEntry, MonthKey, MonthRecord, Payment } from './models';
+import type { AuditEntry, ContactInfo, MonthBill, MonthIndexEntry, MonthKey, MonthRecord, Payment } from './models';
 import { AdminAuthService } from './admin-auth.service';
 
 /** A file the admin uploaded, sent to the backend to be stored in Drive (Latest/ or History/). */
@@ -29,6 +29,8 @@ interface LocalStore {
   months: Record<MonthKey, MonthRecord>;
   /** Months deleted by the admin (static mode log; payments stay in the month file). */
   deleted?: { month: MonthKey; at: string; actor: string; reason: string }[];
+  /** Important contacts edited in this browser (static mode). */
+  contacts?: ContactInfo[];
 }
 
 const LOCAL_KEY = 'nrpay.local.v1';
@@ -258,6 +260,38 @@ export class DataService {
     return findDuplicateRef(all.flatMap((r) => r.payments), ref);
   }
 
+  // ------------------------------------------------------ important contacts
+
+  /**
+   * The "Important contacts & information" list. Not tied to a month, so it never moves:
+   *  - API mode: the "Contacts" tab of the backend's Google Sheet.
+   *  - Static mode: public/data/contacts.json (admin edits stay in this browser until exported).
+   */
+  async getContacts(): Promise<ContactInfo[]> {
+    if (this.mode === 'api') return (await this.apiGet<ContactInfo[]>({ action: 'contacts' })) ?? [];
+    const local = this.readLocal()?.contacts;
+    if (local) return local;
+    return (await this.fetchJson<ContactInfo[]>(`${APP_CONFIG.dataPath}/contacts.json`)) ?? [];
+  }
+
+  /** Admin: replaces the whole list (in display order) and returns it as saved. */
+  async saveContacts(list: ContactInfo[]): Promise<ContactInfo[]> {
+    this.auth.requireAdmin();
+    const clean = list.map((c) => ({
+      ...c,
+      category: c.category.trim() || 'Other',
+      name: c.name.trim(),
+      phone: c.phone?.trim() || undefined,
+      altPhone: c.altPhone?.trim() || undefined,
+      details: c.details?.trim() || undefined,
+    }));
+    if (this.mode === 'api') return this.apiPost<ContactInfo[]>({ action: 'saveContacts', contacts: clean });
+    const store = this.ensureLocal();
+    store.contacts = clean;
+    this.writeLocal(store);
+    return clean;
+  }
+
   // ------------------------------------------------------------ Google Drive
 
   /** Original Excel sheet stored in Drive for a month. Admin only, API mode only. */
@@ -292,6 +326,7 @@ export class DataService {
     for (const month of Object.keys(local?.months ?? {})) {
       files.push({ name: `${month}.json`, content: JSON.stringify(local!.months[month], null, 2) + '\n' });
     }
+    if (local?.contacts) files.push({ name: 'contacts.json', content: JSON.stringify(local.contacts, null, 2) + '\n' });
     return files;
   }
 
